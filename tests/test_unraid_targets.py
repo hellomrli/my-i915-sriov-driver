@@ -130,6 +130,14 @@ class UnraidTargetsTests(unittest.TestCase):
             self.stable['changelog_pretty'] = url
             with self.assertRaises(ValueError): targets.resolve(self.fetch)
 
+    def test_release_notes_url_without_trailing_slash_is_accepted(self):
+        url = 'https://docs.unraid.net/unraid-os/release-notes/7.4.2'
+        self.next['changelog_pretty'] = url
+        self.pages[url] = notes('7.4.0-rc.2','6.18.59-Unraid')
+        result = targets.resolve(self.fetch)
+        self.assertEqual(result['next']['version'], '7.4.0-rc.2')
+        self.assertEqual(result['next']['release_notes'], url)
+
     def test_bad_or_unfinished_ich_release_never_falls_back_to_a_previous_kernel(self):
         for latest in ({}, archive('../6.18.60-Unraid'), {**archive(),'draft':True},
                        {**archive(),'assets':[]}, {**archive(),'assets':[{'name':'linux-6.18.60-Unraid.tar.xz','state':'new','size':0}]}):

@@ -123,7 +123,7 @@ def resolve(fetch_text=fetch):
             continue
         url = release.get("changelog_pretty", "")
         if not isinstance(url, str) or not re.fullmatch(
-                r"https://docs\.unraid\.net/unraid-os/release-notes/[0-9A-Za-z.-]+/", url):
+                r"https://docs\.unraid\.net/unraid-os/release-notes/[0-9A-Za-z.-]+/?", url):
             raise ValueError("Release catalog lacks an official release-notes URL")
         result[channel] = {"version": release["version"], "release_notes": url,
                            "kernel_release": kernel_from_notes(fetch_text(url), release["version"])}
