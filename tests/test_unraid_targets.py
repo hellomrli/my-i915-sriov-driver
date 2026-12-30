@@ -138,6 +138,33 @@ class UnraidTargetsTests(unittest.TestCase):
         self.assertEqual(result['next']['version'], '7.4.0-rc.2')
         self.assertEqual(result['next']['release_notes'], url)
 
+    def test_empty_pretty_release_notes_falls_back_to_catalog_changelog(self):
+        url = ('https://releases.unraid.net/dl/changelog/next/7.4.0-rc.2/'
+               + 'a' * 64 + '/unRAIDServer-7.4.0-rc.2-x86_64.txt')
+        self.next['changelog_pretty'] = ''
+        self.next['changelog'] = url
+        self.pages[url] = ('# Version 7.4.0-rc.2 2026-10-22\n\n'
+                           '## Linux kernel\n\n* version 6.18.59-Unraid\n')
+        result = targets.resolve(self.fetch)
+        self.assertEqual(result['next']['kernel_release'], '6.18.59-Unraid')
+        self.assertEqual(result['next']['release_notes'], url)
+
+    def test_catalog_changelog_fallback_fails_closed(self):
+        self.next['changelog_pretty'] = ''
+        url = ('https://releases.unraid.net/dl/changelog/next/7.4.0-rc.2/'
+               + 'a' * 64 + '/unRAIDServer-7.4.0-rc.2-x86_64.txt')
+        for bad in (None, 'https://example.org/changelog.txt',
+                    'https://releases.unraid.net/dl/changelog/next/7.4.0-rc.2/' + 'a' * 64 +
+                    '/unRAIDServer-7.5.0-x86_64.txt'):
+            self.next['changelog'] = bad
+            with self.subTest(url=bad), self.assertRaises(ValueError):
+                targets.resolve(self.fetch)
+        self.next['changelog'] = url
+        self.pages[url] = ('# Version 7.4.0-rc.3 2026-10-22\n\n'
+                           '## Linux kernel\n\n* version 6.18.59-Unraid\n')
+        with self.assertRaisesRegex(ValueError, 'catalog version'):
+            targets.resolve(self.fetch)
+
     def test_bad_or_unfinished_ich_release_never_falls_back_to_a_previous_kernel(self):
         for latest in ({}, archive('../6.18.60-Unraid'), {**archive(),'draft':True},
                        {**archive(),'assets':[]}, {**archive(),'assets':[{'name':'linux-6.18.60-Unraid.tar.xz','state':'new','size':0}]}):

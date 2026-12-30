@@ -100,6 +100,26 @@ def kernel_from_notes(html, version):
     return kernels.pop() + "-Unraid"
 
 
+def kernel_from_catalog_changelog(text, version):
+    lines = text.splitlines()
+    if not lines or not re.match(
+            r"^#\s+Version\s+" + re.escape(version) + r"(?:\s|$)", lines[0].lstrip("\ufeff")):
+        raise ValueError(f"Changelog does not describe catalog version {version}")
+    kernels = set()
+    in_kernel = False
+    for line in lines[1:]:
+        if line.startswith("## "):
+            in_kernel = line.strip() == "## Linux kernel"
+            continue
+        if in_kernel:
+            match = re.fullmatch(r"\*\s*version\s+([0-9]+\.[0-9]+\.[0-9]+)(?:-Unraid)?\s*", line.strip())
+            if match:
+                kernels.add(match.group(1) + "-Unraid")
+    if len(kernels) != 1:
+        raise ValueError(f"Missing/ambiguous Linux kernel in {version} changelog")
+    return kernels.pop()
+
+
 def fetch(url):
     headers = {"User-Agent": "my-i915-sriov-driver/kernel-resolver"}
     if urlparse(url).hostname == "api.github.com" and os.environ.get("GH_TOKEN"):
@@ -122,11 +142,21 @@ def resolve(fetch_text=fetch):
             result[channel] = None
             continue
         url = release.get("changelog_pretty", "")
-        if not isinstance(url, str) or not re.fullmatch(
-                r"https://docs\.unraid\.net/unraid-os/release-notes/[0-9A-Za-z.-]+/?", url):
-            raise ValueError("Release catalog lacks an official release-notes URL")
+        if url not in ("", None):
+            if not isinstance(url, str) or not re.fullmatch(
+                    r"https://docs\.unraid\.net/unraid-os/release-notes/[0-9A-Za-z.-]+/?", url):
+                raise ValueError("Release catalog lacks an official release-notes URL")
+            kernel = kernel_from_notes(fetch_text(url), release["version"])
+        else:
+            url = release.get("changelog", "")
+            txt_url = (r"https://releases\.unraid\.net/dl/changelog/[a-z]+/" +
+                       re.escape(release["version"]) + r"/[0-9a-f]{64}/unRAIDServer-" +
+                       re.escape(release["version"]) + r"-x86_64\.txt")
+            if not isinstance(url, str) or not re.fullmatch(txt_url, url):
+                raise ValueError("Release catalog lacks an official release-notes or changelog URL")
+            kernel = kernel_from_catalog_changelog(fetch_text(url), release["version"])
         result[channel] = {"version": release["version"], "release_notes": url,
-                           "kernel_release": kernel_from_notes(fetch_text(url), release["version"])}
+                           "kernel_release": kernel}
     archive = json.loads(fetch_text(ICH777_URL))
     kernel = archive.get("tag_name") if isinstance(archive, dict) else None
     if not isinstance(kernel, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-Unraid", kernel):
