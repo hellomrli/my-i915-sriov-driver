@@ -4,6 +4,7 @@
 import argparse
 from datetime import datetime
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,9 @@ from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parents[1]
+HTTP_SPEC = importlib.util.spec_from_file_location("http_fetch", Path(__file__).with_name("http_fetch.py"))
+http = importlib.util.module_from_spec(HTTP_SPEC)
+HTTP_SPEC.loader.exec_module(http)
 STATE_PREFIX = "<!-- i915-sriov-build: "
 STATE_SUFFIX = " -->"
 DRIVERS = ("i915", "xe")
@@ -240,6 +244,10 @@ class GitHub:
             headers["Content-Type"] = "application/json"
         request = Request(f"https://{host}/repos/{self.repository}/{path}",
                           data=data, headers=headers, method=method)
+        if method == "GET":
+            return json.loads(http.get_bytes(request, limit=8 * 1024 * 1024,
+                                             timeout=60, same_host=True, opener=urlopen))
+        # Do not replay release creation, edits or uploads after an ambiguous error.
         with urlopen(request, timeout=300 if upload is not None else 60) as response:
             return json.load(response)
 

@@ -376,10 +376,14 @@ class GitHubTests(unittest.TestCase):
                 self.api.assets(123)
 
     def test_requests_use_authentication_and_upload_host(self):
-        with patch.object(ci, "urlopen", return_value=io.BytesIO(b'{"id": 123}')) as open_url:
+        url = "https://api.github.com/repos/test/repo/releases/123"
+        response = io.BytesIO(b'{"id": 123}')
+        response.status = 200
+        response.url = url
+        with patch.object(ci, "urlopen", return_value=response) as open_url:
             self.assertEqual(self.api.request("GET", "releases/123"), {"id": 123})
         request = open_url.call_args.args[0]
-        self.assertEqual(request.full_url, "https://api.github.com/repos/test/repo/releases/123")
+        self.assertEqual(request.full_url, url)
         self.assertEqual(request.get_header("Authorization"), "Bearer test-token")
         with tempfile.TemporaryDirectory() as directory:
             package = Path(directory) / "fixture.txz"
@@ -390,6 +394,27 @@ class GitHubTests(unittest.TestCase):
             self.assertTrue(request.full_url.startswith("https://uploads.github.com/"))
             self.assertEqual(request.get_method(), "POST")
             self.assertEqual(request.data, b"fixture")
+
+    def test_read_requests_retry_transient_errors_while_writes_never_replay(self):
+        url = "https://api.github.com/repos/test/repo/releases/123"
+        transient = HTTPError(url, 503, "Unavailable", {}, None)
+        self.addCleanup(transient.close)
+        response = io.BytesIO(b'{"id": 123}')
+        response.status = 200
+        response.url = url
+        with patch.object(ci, "urlopen", side_effect=[transient, response]) as open_url, \
+                patch.object(ci.http.time, "sleep") as sleep:
+            self.assertEqual(self.api.request("GET", "releases/123"), {"id": 123})
+        self.assertEqual(open_url.call_count, 2)
+        sleep.assert_called_once_with(5)
+        write_err = HTTPError(url, 503, "Unavailable", {}, None)
+        self.addCleanup(write_err.close)
+        with patch.object(ci, "urlopen", side_effect=write_err) as open_url, \
+                patch.object(ci.http.time, "sleep") as sleep:
+            with self.assertRaises(HTTPError):
+                self.api.request("POST", "releases", {"tag_name": KERNEL})
+        self.assertEqual(open_url.call_count, 1)
+        sleep.assert_not_called()
 
 
 class FakeGitHub:

@@ -42,6 +42,8 @@ case "${KERNEL_RELEASE}" in
   *)              DEFAULT_KERNEL_SHA256="" ;;
 esac
 KERNEL_ARCHIVE_SHA256="${KERNEL_ARCHIVE_SHA256:-${DEFAULT_KERNEL_SHA256}}"
+# Full ich777 kernel archives are ~280 MiB; guard against tiny partial uploads.
+KERNEL_MIN_BYTES="${KERNEL_MIN_BYTES:-52428800}"
 I915_SRIOV_REPO="${I915_SRIOV_REPO:-https://github.com/strongtz/i915-sriov-dkms.git}"
 # Default to upstream master so builds always include the latest patches
 # (tagged releases lag behind; master carries e.g. the VF/PF hardening).
@@ -84,19 +86,32 @@ need_cmd tar
 mkdir -p "$KERNEL_DIR"
 KERNEL_ARCHIVE="$DOWNLOAD_DIR/linux-${KERNEL_RELEASE}.tar.xz"
 if [ ! -s "$KERNEL_ARCHIVE" ]; then
-  curl -L --fail --retry 3 --retry-delay 2 -o "$KERNEL_ARCHIVE.tmp" "$KERNEL_ARCHIVE_URL"
+  curl -L --fail --retry 3 --retry-delay 5 --connect-timeout 20 -o "$KERNEL_ARCHIVE.tmp" "$KERNEL_ARCHIVE_URL"
   mv "$KERNEL_ARCHIVE.tmp" "$KERNEL_ARCHIVE"
 fi
+kernel_archive_bytes="$(wc -c < "$KERNEL_ARCHIVE")"
 if [ -n "$KERNEL_ARCHIVE_SHA256" ]; then
-  echo "$KERNEL_ARCHIVE_SHA256  $KERNEL_ARCHIVE" | sha256sum -c - >/dev/null || die "Kernel archive checksum mismatch"
+  echo "$KERNEL_ARCHIVE_SHA256  $KERNEL_ARCHIVE" | sha256sum -c - >/dev/null || {
+    rm -f "$KERNEL_ARCHIVE"
+    die "Kernel archive checksum mismatch"
+  }
+elif [ "$kernel_archive_bytes" -lt "$KERNEL_MIN_BYTES" ]; then
+  rm -f "$KERNEL_ARCHIVE"
+  die "Kernel archive linux-${KERNEL_RELEASE}.tar.xz is only ${kernel_archive_bytes} bytes (< ${KERNEL_MIN_BYTES}); upstream archive is incomplete"
 fi
 
 if [ ! -s "$KERNEL_DIR/.config" ] || [ ! -s "$KERNEL_DIR/Module.symvers" ]; then
   log "Extracting kernel tree (this is a large archive, be patient)"
   tar -xf "$KERNEL_ARCHIVE" -C "$KERNEL_DIR"
 fi
-[ -s "$KERNEL_DIR/.config" ] || die "Kernel tree missing .config"
-[ -s "$KERNEL_DIR/Module.symvers" ] || die "Kernel tree missing Module.symvers"
+if [ ! -s "$KERNEL_DIR/.config" ]; then
+  rm -f "$KERNEL_ARCHIVE"
+  die "Kernel tree missing .config (archive size was ${kernel_archive_bytes} bytes)"
+fi
+if [ ! -s "$KERNEL_DIR/Module.symvers" ]; then
+  rm -f "$KERNEL_ARCHIVE"
+  die "Kernel tree missing Module.symvers (archive size was ${kernel_archive_bytes} bytes)"
+fi
 
 # ---------- 2. strongtz source ----------
 log "Fetching i915-sriov-dkms ${I915_SRIOV_REF}"
