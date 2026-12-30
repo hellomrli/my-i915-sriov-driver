@@ -208,7 +208,7 @@ class MockBuildTests(unittest.TestCase):
         self.project = self.directory / "project"
         scripts = self.project / "scripts"
         scripts.mkdir(parents=True)
-        for name in ("build-i915-sriov.sh", "build-xe-sriov.sh", "build-intel-sriov.sh", "package-version.sh", "ci-build.py"):
+        for name in ("build-i915-sriov.sh", "build-xe-sriov.sh", "build-intel-sriov.sh", "package-version.sh", "ci-build.py", "http_fetch.py"):
             shutil.copy2(ROOT / "scripts" / name, scripts / name)
         patches = self.project / "patches"
         patches.mkdir()

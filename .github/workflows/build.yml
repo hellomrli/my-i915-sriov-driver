@@ -57,7 +57,7 @@ jobs:
           ref=master
           # Resolve the commit, tree and date from the same response.
           encoded_ref="$(jq -rn --arg ref "$ref" '$ref | @uri')"
-          commit="$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/strongtz/i915-sriov-dkms/commits/${encoded_ref}")"
+          commit="$(curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 20 --max-time 60 -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/strongtz/i915-sriov-dkms/commits/${encoded_ref}")"
           sha="$(jq -er '.sha | select(type == "string") | select(test("^[0-9a-f]{40}$"))' <<< "$commit")"
           tree="$(jq -er '.commit.tree.sha | select(type == "string") | select(test("^[0-9a-f]{40}$"))' <<< "$commit")"
           timestamp="$(jq -er '.commit.committer.date | select(type == "string")' <<< "$commit")"
