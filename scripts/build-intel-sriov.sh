@@ -190,6 +190,15 @@ sed -i "\|^obj-m += drivers/gpu/drm/${OTHER_DRIVER}/$|d" "$I915_DIR/Makefile"
 ! grep -q "obj-m += drivers/gpu/drm/${OTHER_DRIVER}/" "$I915_DIR/Makefile" \
   || die "Failed to drop ${OTHER_DRIVER} from the build"
 
+# Upstream Makefile only bumps DKMS_MODULE_VERSION on tagged releases, while we
+# track master snapshots. Stamp the snapshot date so modinfo and /sys/module
+# reflect the actual driver version built into the package.
+MODULE_VERSION="${PKG_VERSION}-sriov"
+log "Setting DKMS_MODULE_VERSION to ${MODULE_VERSION}"
+sed -i -E "s|^DKMS_MODULE_VERSION[[:space:]]*:=.*$|DKMS_MODULE_VERSION := \"${MODULE_VERSION}\"|" "$I915_DIR/Makefile"
+grep -Fq "DKMS_MODULE_VERSION := \"${MODULE_VERSION}\"" "$I915_DIR/Makefile" \
+  || die "Failed to set DKMS_MODULE_VERSION to ${MODULE_VERSION} in Makefile"
+
 # ---------- 4. build modules ----------
 log "Building modules against ${KERNEL_RELEASE} (CC=$CC, JOBS=$JOBS)"
 need_cmd make
@@ -204,6 +213,10 @@ done
 vermagic="$(modinfo -F vermagic "$I915_DIR/drivers/gpu/drm/${DRIVER}/${DRIVER}.ko" 2>/dev/null | head -1)"
 log "$DRIVER vermagic: $vermagic"
 [ "$(echo "$vermagic" | xargs)" = "$(echo "$KERNEL_RELEASE SMP preempt mod_unload" | xargs)" ] || die "Vermagic mismatch: got '$vermagic', expected '$KERNEL_RELEASE SMP preempt mod_unload'"
+
+built_version="$(modinfo -F version "$I915_DIR/drivers/gpu/drm/${DRIVER}/${DRIVER}.ko" 2>/dev/null | head -1)"
+log "$DRIVER version: $built_version"
+[ "$(echo "$built_version" | xargs)" = "$MODULE_VERSION" ] || die "Module version mismatch: got '$built_version', expected '$MODULE_VERSION'"
 
 # ---------- 5. package .txz ----------
 # PKG_VERSION was resolved from the fetched source before compilation.
@@ -258,7 +271,7 @@ tar -cJf "$OUT_DIR/${PKG_NAME}.txz" --owner=root --group=root -C "$STAGE" .
   echo "package version: $PKG_VERSION"
   echo "package file:    ${PKG_NAME}.txz"
   echo "compiler:        $COMPILER_VERSION"
-  echo "${DRIVER} module:     $(modinfo -F version "$I915_DIR/drivers/gpu/drm/${DRIVER}/${DRIVER}.ko" | head -1)"
+  echo "${DRIVER} module:     ${built_version}"
   echo "vermagic:        $vermagic"
   echo "max_vfs:         $I915_MAX_VFS"
   if [ -n "${SOURCE_FINGERPRINT:-}" ]; then echo "source fingerprint: $SOURCE_FINGERPRINT"; fi

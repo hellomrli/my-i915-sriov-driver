@@ -270,14 +270,16 @@ done
 other=xe; [ "$DRIVER" != xe ] || other=i915
 grep -q "obj-m += drivers/gpu/drm/$DRIVER/" "$module_dir/Makefile"
 ! grep -q "obj-m += drivers/gpu/drm/$other/" "$module_dir/Makefile"
+modver="$(sed -nE 's/^DKMS_MODULE_VERSION[[:space:]]*:=[[:space:]]*"([^"]+)"$/\\1/p' "$module_dir/Makefile" | head -1)"
+[ -n "$modver" ]
 mkdir -p "$module_dir/compat" "$module_dir/drivers/gpu/drm/$DRIVER"
-printf 'mock compat module\\n' > "$module_dir/compat/intel_sriov_compat.ko"
-printf 'mock driver module\\n' > "$module_dir/drivers/gpu/drm/$DRIVER/$DRIVER.ko"
+printf 'version=%s\\n' "$modver" > "$module_dir/compat/intel_sriov_compat.ko"
+printf 'version=%s\\n' "$modver" > "$module_dir/drivers/gpu/drm/$DRIVER/$DRIVER.ko"
 printf 'mock compiler output\\n'
 ''')
         executable(self.bin / "modinfo", '''case "$2" in
   vermagic) printf '%s SMP preempt mod_unload\\n' "$KERNEL_RELEASE" ;;
-  version) printf '2026.09.16-sriov\\n' ;;
+  version) sed -nE 's/^version=(.+)$/\\1/p' "$3" | head -1 ;;
   *) exit 1 ;;
 esac
 ''')
@@ -312,7 +314,7 @@ esac
         self.assertIn(f"package version: {version}", manifest)
         self.assertIn(f"package file:    {name}", manifest)
         self.assertIn("compiler:        ", manifest)
-        self.assertIn(f"{driver} module:     2026.09.16-sriov", manifest)
+        self.assertIn(f"{driver} module:     {version}-sriov", manifest)
         log = (self.out / f"build-{driver}.log").read_text()
         self.assertIn(self.sha, log)
         self.assertIn("Upstream date: 2026-10-02 (UTC)", log)
